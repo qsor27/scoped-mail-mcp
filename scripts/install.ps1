@@ -103,8 +103,15 @@ function Reset-AdminOnlyDir([string] $dir, [string] $usersRights) {
   }
   & icacls $dir /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Taking ownership of $dir failed." }
-  & icacls $dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*S-1-5-32-545:(OI)(CI)$usersRights" /T /C /Q | Out-Null
+  # Set the ACL on the folder itself only. (Applying these container ACEs with /T to
+  # existing files leaves the files with an empty DACL, locking everyone out.)
+  & icacls $dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*S-1-5-32-545:(OI)(CI)$usersRights" /C /Q | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Setting permissions on $dir failed." }
+  # Existing contents: drop any explicit ACEs and inherit from the folder.
+  if (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1) {
+    & icacls (Join-Path $dir '*') /reset /T /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Resetting permissions inside $dir failed." }
+  }
 }
 
 function Install-NodeLts([int] $major) {
@@ -212,8 +219,14 @@ $configPath = Join-Path $ConfigDir 'config.json'
 $tmpConfig = Join-Path $ConfigDir ("config." + [guid]::NewGuid().ToString('N') + ".tmp")
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($tmpConfig, ($config | ConvertTo-Json -Depth 5), $utf8NoBom)
-if (Test-Path -LiteralPath $configPath) { Remove-Item -LiteralPath $configPath -Force }
-Move-Item -LiteralPath $tmpConfig -Destination $configPath
+if (Test-Path -LiteralPath $configPath) {
+  [System.IO.File]::Replace($tmpConfig, $configPath, $null)   # one step: never left without a config
+} else {
+  [System.IO.File]::Move($tmpConfig, $configPath)
+}
+# Leftovers from earlier failed runs.
+Get-ChildItem -LiteralPath $ConfigDir -Filter 'config.*.tmp' -Force -ErrorAction SilentlyContinue |
+  Remove-Item -Force -ErrorAction SilentlyContinue
 
 Write-Output ''
 Write-Output 'Machine install complete.'

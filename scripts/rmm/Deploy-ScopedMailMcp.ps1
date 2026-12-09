@@ -20,6 +20,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap { Write-Output "ERROR: $($_.Exception.Message)"; exit 1 }
+Write-Output "Running as: $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
 
 $smmArgs = @{}
 for ($i = 0; $i -lt $args.Count; $i++) {

@@ -1,6 +1,6 @@
 {
   "name": "scoped-mail-mcp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Local MCP server that limits AI assistants to one allowlisted mailbox folder tree",
   "type": "module",
