@@ -3,6 +3,7 @@ import * as z from "zod/v4";
 import type { AuditEntry, AuditLog } from "./core/audit.js";
 import type { MailProvider } from "./core/mail.js";
 import { ScopeError } from "./core/policy.js";
+import { checkMessageGuide, draftReplyGuide, processFolderGuide, type WorkflowContext } from "./workflows.js";
 
 export interface ServerOptions {
   version: string;
@@ -185,6 +186,58 @@ export function buildServer(mail: MailProvider, audit: AuditLog, opts: ServerOpt
         run("update_message", { messageId }, async () => json(await mail.updateMessage(messageId, update))),
     );
   }
+
+  // ---- prompts: the same workflows as the bundled Claude skills, for any MCP client ----
+  const ctx: WorkflowContext = { rootLabel: opts.rootLabel, ...opts.capabilities };
+  const prompt = (guide: string, task: string) => ({
+    messages: [{ role: "user" as const, content: { type: "text" as const, text: `${guide}\n\n---\n\n${task}` } }],
+  });
+  const arg = (d: string) => z.string().max(2000).optional().describe(d);
+
+  server.registerPrompt(
+    "process_folder",
+    {
+      title: "Process my AI mail folder",
+      description: "Read new email in the allowed folder, draft replies where useful, and file each message.",
+      argsSchema: z.object({
+        max: arg("Most messages to process this run (default 20)"),
+        instructions: arg("Anything else for this run, e.g. 'only invoices' or 'retry the Errors folder'"),
+      }),
+    },
+    ({ max, instructions }) =>
+      prompt(
+        processFolderGuide(ctx),
+        `Process the folder now${max ? `, at most ${max} messages` : ""}.${instructions ? ` Also: ${instructions}` : ""}`,
+      ),
+  );
+
+  server.registerPrompt(
+    "draft_reply",
+    {
+      title: "Draft a reply",
+      description: "Draft a reply to one email in the house style, with placeholders instead of guesses.",
+      argsSchema: z.object({
+        message: arg("Which email: subject, sender, or leave empty to pick the newest"),
+        instructions: arg("What the reply should say"),
+      }),
+    },
+    ({ message, instructions }) =>
+      prompt(
+        draftReplyGuide(ctx),
+        `Draft a reply to ${message ? `the email "${message}"` : "the newest email in the folder"}.${instructions ? ` The reply should say: ${instructions}` : ""}`,
+      ),
+  );
+
+  server.registerPrompt(
+    "check_message",
+    {
+      title: "Is this email safe?",
+      description: "Check one email for phishing, fraud or payment-change scams.",
+      argsSchema: z.object({ message: arg("Which email: subject, sender, or leave empty for the newest") }),
+    },
+    ({ message }) =>
+      prompt(checkMessageGuide(ctx), `Check ${message ? `the email "${message}"` : "the newest email in the folder"}.`),
+  );
 
   return server;
 }

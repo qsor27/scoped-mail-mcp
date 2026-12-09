@@ -61,7 +61,7 @@ Tenant ID and Client ID are different GUIDs. If they're the same, one was copied
 |---|---|---|
 | **Public URL** (GitHub release download link) | ✓ `ZipUrl` | ✓ `ZipUrl` |
 | **Script file attached to the script** | ✓ `ZipPath` (Part B) | — (no file attachments) |
-| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.2.2.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
+| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.3.0.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
 
 Whichever you use, the deploy checks the file against `ZipSha256` and refuses anything
 else, so a swapped or damaged zip never installs.
@@ -108,7 +108,7 @@ gets the tool, the user's mailbox address.
 ### B2. Upload the zip (only if using a script file instead of a URL)
 
 1. **Scripts** tab → **Add New File** (upper right).
-2. Choose `scoped-mail-mcp-0.2.2.zip` → **Upload** → **OK**.
+2. Choose `scoped-mail-mcp-0.3.0.zip` → **Upload** → **OK**.
 
 ### B3. Script 1: Deploy
 
@@ -141,9 +141,9 @@ gets the tool, the user's mailbox address.
 
 4. **Only if you uploaded the zip (B2):** click **+Add A Required File**, select the
    zip, and set **Destination File Name** to the full path including the file name:
-   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.2.zip`.
+   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.3.0.zip`.
    Then add one more variable: `ZipPath`, Dropdown, default
-   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.2.zip`.
+   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.3.0.zip`.
 5. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the **Script** box.
    Don't add anything above it.
 6. **Create Script**.
@@ -267,7 +267,7 @@ Names are case-sensitive and are used exactly as typed: `{{client.SMM_TenantId}}
    SMM_ZipUrl=<zip url>
    ```
    Using a file share instead of a URL: replace the `SMM_ZipUrl` chip with
-   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.2.2.zip` (the share must be
+   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.3.0.zip` (the share must be
    readable by the computer account). Optional chips: `SMM_NoDrafts=true`,
    `SMM_NoOrganize=true`.
 4. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the editor on the

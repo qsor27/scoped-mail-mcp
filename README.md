@@ -13,6 +13,7 @@ Setup guides (MSP):
 1. [Register the Entra app in the client tenant](docs/setup/01-entra-app.md)
 2. [Install on a client Windows PC](docs/setup/02-windows-install.md) (manual)
 3. [Deploy with an RMM: Syncro, Tactical RMM](docs/setup/03-rmm-deployment.md)
+4. [Workflows: Claude skills and MCP prompts](docs/setup/04-skills-and-prompts.md) (optional)
 
 ## Why
 
@@ -38,6 +39,8 @@ the model never sees the token.
 - Create reply **drafts** — never send
 - Move messages and create subfolders within the tree (e.g. `AI/Errors`, `AI/Done`)
 - Never delete; never reach mail outside the tree
+- Ready-made workflows as MCP prompts and Claude skills: process the folder, draft a
+  reply in the house style, check an email for phishing and payment fraud
 
 ## Deployment
 
@@ -61,6 +64,12 @@ npm run release     # typecheck + tests + single-file bundle zip in release/
 
 The scope-enforcement code is `src/core/policy.ts` and the `assert*` helpers in
 `src/providers/m365/mail.ts`. Changes there need matching tests.
+
+This GitHub repository is a public mirror: development happens in a private upstream
+repository, and each release is published here as one commit plus a GitHub release
+with the same zip. Issues and pull requests are welcome here; accepted changes are
+merged upstream (with credit) and arrive with the next release. Maintainers release
+with `scripts/release.sh`, which publishes upstream first, then here.
 
 ## Security
 

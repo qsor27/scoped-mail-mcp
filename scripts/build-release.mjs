@@ -52,6 +52,13 @@ cpSync(join(root, "scripts", "rmm"), join(outDir, "rmm"), { recursive: true });
 cpSync(join(root, "config.example.json"), join(outDir, "config.example.json"));
 cpSync(join(root, "LICENSE"), join(outDir, "LICENSE"));
 cpSync(join(root, "docs", "setup"), join(outDir, "docs"), { recursive: true });
+// Claude skills: the folders, plus one upload-ready zip per skill (zip holds <name>/SKILL.md).
+cpSync(join(root, "skills"), join(outDir, "skills"), { recursive: true });
+for (const skill of readdirSync(join(root, "skills"))) {
+  const skillZip = join(outDir, "skills", `${skill}.zip`);
+  if (process.platform === "win32") execFileSync("tar", ["-a", "-c", "-f", skillZip, "-C", join(root, "skills"), skill]);
+  else execFileSync("python3", ["-m", "zipfile", "-c", skillZip, skill], { cwd: join(root, "skills") });
+}
 writeFileSync(
   join(outDir, "BUNDLED-PACKAGES.txt"),
   packages.map((p) => `${p}@${JSON.parse(readFileSync(join(root, "node_modules", p, "package.json"), "utf8")).version}`).join("\n") + "\n",
