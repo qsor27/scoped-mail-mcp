@@ -1,127 +1,387 @@
-# 3 — Deploy with an RMM (Syncro, Tactical RMM)
+# 3 — Deploy with an RMM (Syncro or Tactical RMM)
 
-The release zip contains three RMM scripts in `rmm\`. They wrap the same `install.ps1`
-and `setup-user.ps1` used for manual installs, so the two methods produce identical
-results and can be mixed.
+This guide sets up three reusable RMM scripts once, then deploys a client PC with two
+clicks. It produces exactly the same result as the [manual install](02-windows-install.md)
+(the RMM scripts call the same `install.ps1` / `setup-user.ps1`), so the two can be mixed.
 
-| Script | Runs as | Does |
+Tactical RMM labels are from its current script editor; Syncro labels are from
+Syncro's documentation (December 2026, links at the end).
+
+---
+
+## Part A — What you need
+
+### A1. Files from the release
+
+Download the release zip and extract it on your own PC. You will paste three files from
+its `rmm\` folder into your RMM:
+
+| File | Runs as | What it does |
 |---|---|---|
-| `Deploy-ScopedMailMcp.ps1` | **SYSTEM** | Downloads the release zip, checks its SHA-256, installs program + locked config. Optionally installs Node.js. |
-| `Connect-ClaudeDesktop.ps1` | **Logged-in user** | Adds the server to that user's Claude Desktop. No sign-in needed. |
-| `Uninstall-ScopedMailMcp.ps1` | **SYSTEM** | Removes program, config, and the server/token/audit log from every local profile. |
+| `rmm\Deploy-ScopedMailMcp.ps1` | **SYSTEM** | Gets the zip, checks its SHA-256, installs the program and the locked config. Can install Node.js. |
+| `rmm\Connect-ClaudeDesktop.ps1` | **Logged-in user** | Adds the server to that user's Claude Desktop. |
+| `rmm\Uninstall-ScopedMailMcp.ps1` | **SYSTEM** | Removes everything, from every user profile. |
 
-**Sign-in:** none of the scripts sign the user in. The first time Claude uses the
-mailbox, the Microsoft sign-in page opens in the user's browser; they sign in as the
-configured account and ask Claude again. Signing in as anyone else is refused.
+Write down the two hashes from the release notes:
 
-All three scripts are non-interactive and exit `0` on success, `1` on failure, with
-`ERROR: <reason>` in the output.
+- **Zip SHA-256** (for `ZipSha256`)
+- the zip's **download URL**, if the PCs will download it (for `ZipUrl`)
 
-## Before you start
+### A2. Values per client and per PC
 
-1. **Entra app** registered in the client tenant ([01-entra-app.md](01-entra-app.md)).
-2. **A place the PCs can download the zip from over HTTPS**, e.g. the public GitHub
-   release URL, or your own file host. Alternatively give the scripts a local path
-   (`ZipPath`), such as a Syncro script file.
-3. **The zip's SHA-256** from the release notes (or the build output). The deploy
-   refuses any other file, so a swapped or corrupted download never installs.
-4. **The mailbox folder** (e.g. `Inbox/AI`) exists in the user's mailbox, or will
-   before they use it. The server refuses to start without it.
-5. **Node.js 22+ in `C:\Program Files\nodejs`**: deploy it with your RMM's software
-   management (Chocolatey `nodejs-lts`), or set `InstallNode=true` and the deploy
-   script installs the current LTS from nodejs.org (verified against nodejs.org's
-   published SHA-256).
+Fill this in for each client before you start. These are the only values that differ
+between deployments.
 
-## Settings
+| Value | Level | Where it comes from | Example |
+|---|---|---|---|
+| Tenant ID | per client | Entra app registration → Overview → **Directory (tenant) ID** ([guide 01](01-entra-app.md)) | `11111111-2222-3333-4444-555555555555` |
+| Client ID | per client | Same page → **Application (client) ID** | `66666666-7777-8888-9999-000000000000` |
+| Account | per PC | The mailbox address of the person using that PC | `jane@client.com` |
+| Root folder | usually fixed | The mailbox folder Claude may use. Avoid spaces in the name. | `Inbox/AI` |
 
-The scripts read each setting from (first match wins):
+Tenant ID and Client ID are different GUIDs. If they're the same, one was copied twice
+(the deploy refuses that).
 
-1. a script argument: `-TenantId 1111...` (Tactical RMM)
-2. a PowerShell variable of the same name defined above the script (Syncro script variables)
-3. an environment variable `SMM_<Name>`, e.g. `SMM_TenantId`
+### A3. On every target PC
 
-| Setting | Deploy | Notes |
+- Windows 10 or 11, with **Claude Desktop** installed for the user.
+- The **root folder exists** in the user's mailbox (create `AI` under Inbox in Outlook).
+  Subfolders such as `Errors` and `Done` are optional and can be added any time.
+- **Node.js 22+ in `C:\Program Files\nodejs\`**, or let the deploy install it
+  (`InstallNode=true`, downloads the current LTS from nodejs.org and checks its
+  SHA-256). If you already push software with Chocolatey, package `nodejs-lts` works too.
+- Outbound HTTPS to `login.microsoftonline.com` and `graph.microsoft.com` (always), and
+  to `nodejs.org` (only if `InstallNode=true`) and your zip URL (only if using `ZipUrl`).
+
+### A4. Where the PCs get the zip
+
+| Option | Syncro | Tactical RMM |
 |---|---|---|
-| `ZipUrl` | one of these | `https://` only |
-| `ZipPath` | one of these | local or UNC path. SYSTEM accesses shares as the computer account. |
-| `ZipSha256` | required | 64 hex characters |
-| `TenantId` | required | per client: Directory (tenant) ID |
-| `ClientId` | required | per client: Application (client) ID |
-| `Account` | required | per PC/user: the mailbox address |
-| `RootFolder` | required | e.g. `Inbox/AI` |
-| `NoDrafts`, `NoOrganize` | optional | `true` for read-only setups |
-| `InstallNode` | optional | `true` to install Node.js LTS if missing |
+| **Public URL** (GitHub release download link) | ✓ `ZipUrl` | ✓ `ZipUrl` |
+| **Script file attached to the script** | ✓ `ZipPath` (Part B) | — (no file attachments) |
+| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.2.0.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
 
-Connect: `Remove=true` takes the server out of Claude Desktop instead.
-Uninstall: `KeepUserData=true` keeps each profile's token and audit log.
+Whichever you use, the deploy checks the file against `ZipSha256` and refuses anything
+else, so a swapped or damaged zip never installs.
 
-Store `TenantId`/`ClientId` once per client and `Account` per device, using your RMM's
-custom fields, and map them into the script (below).
+### A5. Settings the scripts understand
 
-## Syncro
+| Setting | Script | Required | Value |
+|---|---|---|---|
+| `ZipUrl` *or* `ZipPath` | Deploy | one of them | `https://...zip` / `C:\...\file.zip` / `\\server\share\file.zip` |
+| `ZipSha256` | Deploy | yes | 64 hex characters from the release notes |
+| `TenantId` | Deploy | yes | per client |
+| `ClientId` | Deploy | yes | per client |
+| `Account` | Deploy | yes | per PC |
+| `RootFolder` | Deploy | yes | e.g. `Inbox/AI` |
+| `InstallNode` | Deploy | no | `true` to install Node.js if missing |
+| `NoDrafts` | Deploy | no | `true`: Claude can't create reply drafts |
+| `NoOrganize` | Deploy | no | `true`: Claude can't move/flag messages or create folders |
+| `Remove` | Connect | no | `true`: remove from Claude Desktop instead of adding |
+| `KeepUserData` | Uninstall | no | `true`: keep each user's sign-in and audit log |
 
-> Syncro's menus change over time; the steps describe the features, check names
-> against your instance.
+Each script reads a setting from, in order: a script argument (`-TenantId value`), a
+PowerShell variable `$TenantId` (how Syncro passes script variables), or an
+environment variable `SMM_TenantId` (Tactical RMM's *Environment vars* field).
 
-1. **Custom fields:** add customer fields *SMM Tenant ID* and *SMM Client ID*, and an
-   asset field *SMM Account*.
-2. **Scripts → New Script** `Scoped Mail MCP - Deploy`, language PowerShell,
-   **Run as: System**. Paste `rmm\Deploy-ScopedMailMcp.ps1`.
-   - Add **script variables** named exactly `TenantId`, `ClientId`, `Account`
-     (platform variables mapped to the custom fields above), and `ZipUrl`, `ZipSha256`,
-     `RootFolder` (fixed values for the release you're rolling out).
-   - Optional: attach the release zip as a **script file** and set `ZipPath` to the
-     path it is written to, instead of `ZipUrl`.
-3. **New Script** `Scoped Mail MCP - Connect Claude`, **Run as: Logged in User**.
-   Paste `rmm\Connect-ClaudeDesktop.ps1`. No variables needed.
-4. **New Script** `Scoped Mail MCP - Uninstall`, **Run as: System**. Paste
-   `rmm\Uninstall-ScopedMailMcp.ps1`.
-5. Run *Deploy* on the asset, then *Connect Claude* while the user is logged in. Both
-   can go in a policy/automation for new machines.
+---
 
-Syncro inserts script variables as `$Name = "value"` lines at the top of the script,
-which is why the scripts have no `param()` block.
+## Part B — Syncro
 
-## Tactical RMM
+### B1. Custom fields (once)
 
-> Check names against your Tactical version.
+Create three custom fields so the per-client and per-PC values live in Syncro, not in
+the script. Use exactly these names; Syncro turns the name into the variable
+(lower-case, spaces → `_`):
 
-1. **Custom fields** (Settings → Global Settings → Custom Fields): client fields
-   `SMM_TenantId` and `SMM_ClientId`, agent field `SMM_Account`.
-2. **Script Manager → New Script** `Scoped Mail MCP - Deploy`, shell PowerShell.
-   Paste `rmm\Deploy-ScopedMailMcp.ps1`. Default **script arguments** (one per line):
+| Field type | Name | Becomes |
+|---|---|---|
+| Customer custom field (Text) | `SMM Tenant ID` | `{{customer_custom_field_smm_tenant_id}}` |
+| Customer custom field (Text) | `SMM Client ID` | `{{customer_custom_field_smm_client_id}}` |
+| Asset custom field (Text) on the **Syncro Device** asset type | `SMM Account` | `{{asset_custom_field_smm_account}}` |
+
+Then fill them in: on each **customer**, the two IDs from A2; on each **asset** that
+gets the tool, the user's mailbox address.
+
+### B2. Upload the zip (only if using a script file instead of a URL)
+
+1. **Scripts** tab → **Add New File** (upper right).
+2. Choose `scoped-mail-mcp-0.2.0.zip` → **Upload** → **OK**.
+
+### B3. Script 1: Deploy
+
+1. **Scripts** tab → **+New Script**.
+2. Fill in:
+
+   | Field | Value |
+   |---|---|
+   | Name | `Scoped Mail MCP - Deploy` |
+   | Description | `Installs scoped-mail-mcp (SYSTEM). See docs/setup/03-rmm-deployment.md` |
+   | File Type | **PowerShell** |
+   | Run As | **System** |
+   | Max Script Run Time (minutes) | `15` |
+
+3. Click **Add Script Variable** once per row:
+
+   | Name | Type | Value |
+   |---|---|---|
+   | `TenantId` | Platform | `{{customer_custom_field_smm_tenant_id}}` |
+   | `ClientId` | Platform | `{{customer_custom_field_smm_client_id}}` |
+   | `Account` | Platform | `{{asset_custom_field_smm_account}}` |
+   | `RootFolder` | Dropdown | one value, `Inbox/AI`, set as default |
+   | `ZipSha256` | Dropdown | one value: the zip SHA-256, set as default |
+   | `ZipUrl` | Dropdown | one value: the zip URL, set as default (skip if using B2) |
+   | `InstallNode` | Dropdown | values `true` / `false`, default `true` |
+
+   Names must match exactly (they become `$TenantId`, `$ClientId`, …).
+   Using Dropdowns with one default value keeps the release values in one visible
+   place; update them when you roll out a new release.
+
+4. **Only if you uploaded the zip (B2):** click **+Add A Required File**, select the
+   zip, and set **Destination File Name** to the full path including the file name:
+   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.0.zip`.
+   Then add one more variable: `ZipPath`, Dropdown, default
+   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.0.zip`.
+5. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the **Script** box.
+   Don't add anything above it.
+6. **Create Script**.
+
+### B4. Script 2: Connect Claude Desktop
+
+1. **Scripts** → **+New Script**.
+
+   | Field | Value |
+   |---|---|
+   | Name | `Scoped Mail MCP - Connect Claude` |
+   | File Type | **PowerShell** |
+   | Run As | **Logged In User** |
+   | Max Script Run Time (minutes) | `5` |
+
+2. No variables.
+3. Paste `rmm\Connect-ClaudeDesktop.ps1` → **Create Script**.
+
+Syncro: *"Logged In User only works if a user is currently logged in."*
+
+### B5. Script 3: Uninstall
+
+1. **Scripts** → **+New Script**: Name `Scoped Mail MCP - Uninstall`, File Type
+   **PowerShell**, Run As **System**, Max run time `10`.
+2. Optional variable `KeepUserData`, Dropdown, values `false` / `true`, default `false`.
+3. Paste `rmm\Uninstall-ScopedMailMcp.ps1` → **Create Script**.
+
+### B6. Deploy one PC
+
+1. Check the asset's **SMM Account** field and the customer's two ID fields are filled in.
+2. **Assets & RMM** → the asset → **Scripts** subtab → **+Add to Queue**.
+3. In **Run Script**: Script `Scoped Mail MCP - Deploy`, Run As **System**,
+   **Run Once**, **Run Now** → **Run**.
+4. When it finishes, open **Script History** → **…** → **Script Output**. A good run ends:
    ```
-   -ZipUrl https://example.com/scoped-mail-mcp-0.2.0.zip
-   -ZipSha256 <zip sha-256>
-   -TenantId {{client.SMM_TenantId}}
-   -ClientId {{client.SMM_ClientId}}
-   -Account {{agent.SMM_Account}}
-   -RootFolder Inbox/AI
+   Machine install complete.
+     Program: C:\Program Files\ScopedMailMcp\scoped-mail-mcp.mjs
+     Config:  C:\ProgramData\ScopedMailMcp\config.json
+     Account: jane@client.com  Root: Inbox/AI  Drafts: True  Organize: True
+   Deploy complete. Next: run Connect-ClaudeDesktop.ps1 as the logged-in user.
    ```
-   Add `-InstallNode true` if Node.js isn't deployed another way. Folder names with
-   spaces must be quoted: `-RootFolder "Inbox/AI Work"`.
-3. **New Script** `Scoped Mail MCP - Connect Claude`, shell PowerShell, enable
-   **Run As User** (needs a logged-in user). Paste `rmm\Connect-ClaudeDesktop.ps1`.
-4. **New Script** `Scoped Mail MCP - Uninstall` (SYSTEM). Paste
-   `rmm\Uninstall-ScopedMailMcp.ps1`.
-5. Run *Deploy*, then *Connect Claude*. Use an Automation Policy task to cover new
-   agents.
+   Status **Success** (green) = exit 0. **Error** (red) = exit 1; the output's
+   `ERROR:` line says why (see Part D).
+5. With the user logged in: **+Add to Queue** → `Scoped Mail MCP - Connect Claude`,
+   Run As **Logged In User** → **Run**. Output ends with
+   `Added 'scoped-mail' to C:\Users\<user>\AppData\Roaming\Claude\claude_desktop_config.json`.
+6. Have the user do the first use (Part E).
 
-## Rolling out an update
+### B7. Many PCs
 
-Change `ZipUrl`/`ZipSha256` to the new release and run *Deploy* again. The config is
-rewritten with the same values, the sign-in is kept, and *Connect* doesn't need to run
-again. Users restart Claude Desktop to pick up the new version.
+- **One-off:** select the assets → **Bulk Actions** → **Run Script…** → Deploy, then
+  later the same with Connect.
+- **New machines:** in a policy, **Policy Builder** → **Scripting** → **Setup Scripts**
+  → add *Deploy*. Add *Connect* as a scheduled script (it needs a logged-in user).
+  Only apply the policy to assets whose **SMM Account** field is filled in; otherwise
+  the deploy fails with `Missing setting 'Account'` (harmless, but noisy).
 
-## Checking a machine
+---
 
-- Program and config: `C:\Program Files\ScopedMailMcp\`, `C:\ProgramData\ScopedMailMcp\config.json`
-- As the user: `"C:\Program Files\nodejs\node.exe" "C:\Program Files\ScopedMailMcp\scoped-mail-mcp.mjs" check`
-- Activity: `%LOCALAPPDATA%\ScopedMailMcp\audit.log` (no mail content)
+## Part C — Tactical RMM
+
+All settings go in the script's **Environment vars** (not *Script Arguments*):
+environment variables aren't logged, and each one is a single `key=value` chip, so
+values can't be split or mis-quoted. The scripts read them as `SMM_<Name>`.
+
+### C1. Custom fields (once)
+
+1. **Settings** → **Global Settings** → **Custom Fields**.
+2. On the **Clients** tab → **ADD CUSTOM FIELD**, twice:
+
+   | Name | Field Type | Default Value |
+   |---|---|---|
+   | `SMM_TenantId` | Text | *(leave empty)* |
+   | `SMM_ClientId` | Text | *(leave empty)* |
+
+3. On the **Agents** tab → **ADD CUSTOM FIELD**:
+
+   | Name | Field Type | Default Value |
+   |---|---|---|
+   | `SMM_Account` | Text | *(leave empty)* |
+
+> **Leave Default Value empty.** A default applies to every client/agent that has no
+> value of its own, so one client's tenant or one user's address would be used for
+> everyone else. With no default, a missing value stops the deploy with an `ERROR:`
+> line instead.
+
+`SMM_Account` must be on the **Agents** tab: each PC has its own user.
+Names are case-sensitive and are used exactly as typed: `{{client.SMM_TenantId}}`,
+`{{client.SMM_ClientId}}`, `{{agent.SMM_Account}}`.
+
+4. Fill in the values:
+   - Each client: right-click the client → **Edit** → custom fields → the two IDs from A2.
+   - Each PC: right-click the agent → **Edit** → custom fields → the user's mailbox address.
+
+### C2. Script 1: Deploy
+
+1. **Settings** → **Scripts Manager** → **New** → **New Script**.
+2. Fill in the form:
+
+   | Field | Value |
+   |---|---|
+   | Name | `Scoped Mail MCP - Deploy` |
+   | Shell Type | **Powershell** |
+   | Supported Platforms | **Windows** |
+   | Script Arguments | *(leave empty: no chips)* |
+   | Timeout (seconds) | `900` |
+   | Run As User (Windows only) | **unchecked** |
+
+3. **Environment vars (press Enter after typing each key=value pair)**: type each line
+   below and press **Enter** after each one, so you end up with seven chips. Replace
+   the last two values with the release's zip SHA-256 and URL.
+   ```
+   SMM_TenantId={{client.SMM_TenantId}}
+   SMM_ClientId={{client.SMM_ClientId}}
+   SMM_Account={{agent.SMM_Account}}
+   SMM_RootFolder=Inbox/AI
+   SMM_InstallNode=true
+   SMM_ZipSha256=<zip sha-256>
+   SMM_ZipUrl=<zip url>
+   ```
+   Using a file share instead of a URL: replace the `SMM_ZipUrl` chip with
+   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.2.0.zip` (the share must be
+   readable by the computer account). Optional chips: `SMM_NoDrafts=true`,
+   `SMM_NoOrganize=true`.
+4. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the editor on the
+   right. Don't add anything above it.
+5. Optional test before saving: pick a test PC in **Agent to run test script on** →
+   **TEST SCRIPT**. Output appears below.
+6. **SAVE**.
+
+### C3. Script 2: Connect Claude Desktop
+
+1. **Scripts Manager** → **New** → **New Script**:
+
+   | Field | Value |
+   |---|---|
+   | Name | `Scoped Mail MCP - Connect Claude` |
+   | Shell Type | **Powershell** |
+   | Supported Platforms | **Windows** |
+   | Script Arguments / Environment vars | *(empty)* |
+   | Timeout (seconds) | `120` |
+   | Run As User (Windows only) | **checked** |
+
+2. Paste `rmm\Connect-ClaudeDesktop.ps1` → **SAVE**.
+
+Run As User works on workstations (not RDP/terminal servers), needs a user logged in,
+and runs without elevation, which is what this script expects.
+
+### C4. Script 3: Uninstall
+
+**Scripts Manager** → **New** → **New Script**: Name `Scoped Mail MCP - Uninstall`,
+Shell Type **Powershell**, Supported Platforms **Windows**, Timeout `300`,
+Run As User **unchecked**, paste `rmm\Uninstall-ScopedMailMcp.ps1`, **SAVE**.
+To keep users' sign-in and audit logs, add the Environment var chip `SMM_KeepUserData=true`.
+
+### C5. Deploy one PC
+
+1. Check the agent's `SMM_Account` and the client's two IDs are filled in (C1 step 4).
+2. Right-click the agent → **Run Script** → `Scoped Mail MCP - Deploy` →
+   **Wait for Output** → **Run**. A good run ends with:
+   ```
+   Machine install complete.
+     Program: C:\Program Files\ScopedMailMcp\scoped-mail-mcp.mjs
+     Config:  C:\ProgramData\ScopedMailMcp\config.json
+     Account: jane@client.com  Root: Inbox/AI  Drafts: True  Organize: True
+   Deploy complete. Next: run Connect-ClaudeDesktop.ps1 as the logged-in user.
+   ```
+   On failure the last line starts with `ERROR:` (Part D).
+3. With the user logged in: right-click → **Run Script** →
+   `Scoped Mail MCP - Connect Claude` → **Wait for Output** → **Run**. Output ends with
+   `Added 'scoped-mail' to C:\Users\<user>\AppData\Roaming\Claude\claude_desktop_config.json`.
+4. Have the user do the first use (Part E).
+
+### C6. Many PCs
+
+- **One-off:** **Tools** → **Bulk Script** → target a Client/Site/selected agents,
+  Workstations → `Scoped Mail MCP - Deploy`.
+- **New machines:** in an Automation Policy, add an **Automated Task** with trigger
+  **Onboarding** that runs *Deploy*. Schedule *Connect* separately (it needs a
+  logged-in user).
+- Only target agents whose `SMM_Account` is filled in.
+
+## Part D — Errors and what to do
+
+Every failure ends with one `ERROR:` line and exit code 1.
+
+| `ERROR:` message | Cause | Fix |
+|---|---|---|
+| `Missing setting 'Account' (...)` | Variable/field empty or misnamed | Fill in the custom field; check the variable name |
+| `TenantId must be a GUID.` | Field empty (Tactical passes `{{client...}}` literally) or wrong value | Fill in / correct the client field |
+| `Account '{{agent.SMM_Account}}' is not an email address.` | Tactical: agent field empty, or created on the Clients tab instead of Agents | Create `SMM_Account` on the **Agents** tab; fill it in on the agent |
+| `TenantId and ClientId are the same.` | Same GUID pasted twice | Copy both from the app registration Overview |
+| `ZipSha256 must be a 64-character hex SHA-256.` | Hash missing or truncated | Copy the full hash from the release notes |
+| `Zip SHA-256 is ..., expected ...` | Wrong file, partial download, or tampered | Check URL/share and hash; re-download |
+| `ZipUrl must be https://.` | `http://` URL | Use HTTPS or `ZipPath` |
+| `Node.js 22 or newer not found.` | No Node.js in `C:\Program Files\nodejs` | Set `InstallNode` to `true`, or deploy Node.js |
+| `Ignoring C:\Users\...\node.exe` (info line) | Per-user Node.js install | Normal; it isn't used for security reasons |
+| `C:\ProgramData\ScopedMailMcp exists and is owned by ...` | Folder created by a standard user | Delete the folder, run Deploy again |
+| `Running as SYSTEM. This step must run as the logged-in user` | Connect was run as System | Run Connect as Logged In User / RunAsUser |
+| `Not installed: ...setup-user.ps1 not found` | Connect before Deploy | Run Deploy first |
+
+To see the installed state on a PC, run as the user:
+```
+"C:\Program Files\nodejs\node.exe" "C:\Program Files\ScopedMailMcp\scoped-mail-mcp.mjs" check
+```
+
+## Part E — First use on the PC (the user, ~1 minute)
+
+1. Fully quit Claude Desktop (system tray icon → **Quit**) and open it again.
+2. Ask Claude: *"List my allowed mail folders."*
+3. A Microsoft sign-in page opens in the browser. Sign in as the configured address.
+   Claude replies that sign-in is needed; after signing in, ask again.
+4. Claude lists `Inbox/AI` and its subfolders. Done.
+
+Signing in as any other account is refused and discarded. If the browser doesn't
+open, the sign-in link is in Claude Desktop → **Settings** → **Developer** →
+`scoped-mail` → **Open logs**.
+
+## Part F — Updates and removal
+
+- **Update:** change `ZipSha256` and `ZipUrl` (or the attached file and `ZipPath`) to
+  the new release, run **Deploy** again. The sign-in is kept; Connect doesn't need to
+  run again. Users restart Claude Desktop.
+- **Change a user's folder or turn off drafts:** change the values and run Deploy again.
+- **Remove from one user only:** run Connect with `Remove=true` (Syncro: add a Dropdown
+  variable `Remove`; Tactical: Environment var `SMM_Remove=true`).
+- **Remove completely:** run **Uninstall** as System.
 
 ## Limits
 
 - One mailbox user per PC (the machine config names one account).
-- `Connect` needs the user logged in; schedule it for when they are, or run
-  `setup-user.ps1` with them.
-- Roaming or redirected `AppData` profiles aren't handled by *Uninstall*.
+- Connect needs the user logged in.
+- Uninstall doesn't handle roaming or redirected `AppData`.
+
+## Sources
+
+- Syncro: [Manage Scripts](https://docs.syncrosecure.com/scripting-apis/manage-scripts),
+  [Use Scripts](https://docs.syncrosecure.com/scripting-apis/run-scripts),
+  [Script Platform Variables](https://docs.syncrosecure.com/scripting-apis/script-platform-variables)
+- Tactical RMM: [Scripting](https://docs.tacticalrmm.com/functions/scripting/),
+  [Custom Fields](https://docs.tacticalrmm.com/functions/custom_fields/),
+  [Script Variables](https://docs.tacticalrmm.com/script_variables/),
+  [How It All Works](https://docs.tacticalrmm.com/howitallworks/)
