@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+secrets*
+!secrets*.example
+*.pem
+*.key
+data/
+.DS_Store
+*.tgz
+release/

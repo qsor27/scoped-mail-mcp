@@ -1,0 +1,28 @@
+{
+  "name": "scoped-mail-mcp",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Local MCP server that limits AI assistants to one allowlisted mailbox folder tree",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "release": "npm run typecheck && npm test && node scripts/build-release.mjs"
+  },
+  "dependencies": {
+    "@azure/msal-node": "7.2.4",
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "license": "Apache-2.0"
+}

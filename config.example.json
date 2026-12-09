@@ -1,0 +1,14 @@
+{
+  "tenantId": "00000000-0000-0000-0000-000000000000",
+  "clientId": "00000000-0000-0000-0000-000000000000",
+  "account": "user@client.com",
+  "rootFolder": "Inbox/AI",
+  "capabilities": {
+    "drafts": true,
+    "organize": true
+  },
+  "limits": {
+    "maxAttachmentBytes": 5242880,
+    "maxBodyChars": 100000
+  }
+}
