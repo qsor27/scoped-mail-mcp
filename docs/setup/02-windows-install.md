@@ -105,7 +105,7 @@ args = ['C:\Program Files\ScopedMailMcp\scoped-mail-mcp.mjs', 'serve', '--config
 | Config | `C:\ProgramData\ScopedMailMcp\config.json` | Admins |
 | Sign-in token (DPAPI-encrypted) | `%LOCALAPPDATA%\ScopedMailMcp\msal-cache.bin` | User |
 | Audit log (no mail content) | `%LOCALAPPDATA%\ScopedMailMcp\audit.log` | User |
-| Claude Desktop config | `%APPDATA%\Claude\claude_desktop_config.json` | User |
+| Claude Desktop config | `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude_desktop_config.json` (current Store/MSIX builds) and `%APPDATA%\Claude\claude_desktop_config.json` (older builds); setup updates both | User |
 
 ## Changing things later
 

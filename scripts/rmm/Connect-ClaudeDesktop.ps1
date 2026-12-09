@@ -3,7 +3,8 @@
   RMM: connect the logged-in user's Claude Desktop. Run AS THE LOGGED-IN USER
   (Syncro: "Run as: Logged in User"; Tactical RMM: "Run As User").
 
-  Adds the server to %APPDATA%\Claude\claude_desktop_config.json (backup kept). No
+  Adds the server to Claude Desktop's config (every location the installed
+  Claude version uses; backup kept). No
   sign-in is needed here: the first time Claude uses the mailbox, the Microsoft sign-in
   page opens in the user's browser.
 

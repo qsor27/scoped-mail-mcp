@@ -51,17 +51,19 @@ $serverName = 'scoped-mail'
 $keep = Test-True (Get-Setting KeepUserData)
 $profiles = Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath }
 foreach ($p in $profiles) {
-  $claudeConfig = Join-Path $p.LocalPath 'AppData\Roaming\Claude\claude_desktop_config.json'
-  if (Test-Path -LiteralPath $claudeConfig) {
+  $configs = @(Join-Path $p.LocalPath 'AppData\Roaming\Claude\claude_desktop_config.json')
+  $configs += @(Get-ChildItem -Path (Join-Path $p.LocalPath 'AppData\Local\Claude-Data\claude_*\claude_desktop_config.json') -Force -ErrorAction SilentlyContinue | ForEach-Object FullName)
+  $configs += @(Get-ChildItem -Path (Join-Path $p.LocalPath 'AppData\Local\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json') -Force -ErrorAction SilentlyContinue | ForEach-Object FullName)
+  foreach ($claudeConfig in $configs) {
+    if (-not (Test-Path -LiteralPath $claudeConfig)) { continue }
     $text = [IO.File]::ReadAllText($claudeConfig)
-    if ($text.Trim()) {
-      $root = $text | ConvertFrom-Json
-      if ($root.PSObject.Properties.Name -contains 'mcpServers' -and $root.mcpServers.PSObject.Properties.Name -contains $serverName) {
-        Copy-Item -LiteralPath $claudeConfig "$claudeConfig.bak-$(Get-Date -Format yyyyMMddHHmmss)"
-        $root.mcpServers.PSObject.Properties.Remove($serverName)
-        [IO.File]::WriteAllText($claudeConfig, ($root | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding($false)))
-        Write-Output "Removed from Claude Desktop: $($p.LocalPath)"
-      }
+    if (-not $text.Trim()) { continue }
+    $root = $text | ConvertFrom-Json
+    if ($root.PSObject.Properties.Name -contains 'mcpServers' -and $root.mcpServers.PSObject.Properties.Name -contains $serverName) {
+      Copy-Item -LiteralPath $claudeConfig "$claudeConfig.bak-$(Get-Date -Format yyyyMMddHHmmss)"
+      $root.mcpServers.PSObject.Properties.Remove($serverName)
+      [IO.File]::WriteAllText($claudeConfig, ($root | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding($false)))
+      Write-Output "Removed from Claude Desktop: $claudeConfig"
     }
   }
   $data = Join-Path $p.LocalPath 'AppData\Local\ScopedMailMcp'

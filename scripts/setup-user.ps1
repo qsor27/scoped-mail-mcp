@@ -35,37 +35,59 @@ if ($id.User.Value -eq 'S-1-5-18') {
   throw 'Running as SYSTEM. This step must run as the logged-in user (in your RMM: "run as logged-in user").'
 }
 if ((New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  Write-Warning 'This window is elevated. Sign-in and the Claude config are stored for the current Windows user; make sure that is the mailbox user.'
+  Write-Output "Note: running elevated as $($id.Name). Sign-in and the Claude config go to this user's profile."
 }
 
-$claudeDir = Join-Path $env:APPDATA 'Claude'
-$claudeConfig = Join-Path $claudeDir 'claude_desktop_config.json'
+# Claude Desktop keeps its config in different places depending on version:
+#   classic installer / older builds:  %APPDATA%\Claude\
+#   newer packaged (MSIX) builds:      %LOCALAPPDATA%\Claude-Data\claude_<id>\
+#   some MSIX builds (virtualized):    %LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\
+# Update every one that exists, and always the classic one.
+function Get-ClaudeConfigPaths {
+  $paths = @(Join-Path $env:APPDATA 'Claude\claude_desktop_config.json')
+  $dataRoot = Join-Path $env:LOCALAPPDATA 'Claude-Data'
+  if (Test-Path -LiteralPath $dataRoot) {
+    Get-ChildItem -LiteralPath $dataRoot -Directory -Filter 'claude_*' -ErrorAction SilentlyContinue |
+      ForEach-Object { $paths += Join-Path $_.FullName 'claude_desktop_config.json' }
+  }
+  $pkgRoot = Join-Path $env:LOCALAPPDATA 'Packages'
+  if (Test-Path -LiteralPath $pkgRoot) {
+    Get-ChildItem -LiteralPath $pkgRoot -Directory -Filter 'Claude_*' -ErrorAction SilentlyContinue | ForEach-Object {
+      $f = Join-Path $_.FullName 'LocalCache\Roaming\Claude\claude_desktop_config.json'
+      if (Test-Path -LiteralPath $f) { $paths += $f }
+    }
+  }
+  return $paths
+}
 
-function Read-ClaudeConfig {
+function Read-ClaudeConfig($path) {
   $root = [pscustomobject]@{}
-  if (Test-Path -LiteralPath $claudeConfig) {
-    Copy-Item -LiteralPath $claudeConfig "$claudeConfig.bak-$(Get-Date -Format yyyyMMddHHmmss)"
-    $text = [System.IO.File]::ReadAllText($claudeConfig)
+  if (Test-Path -LiteralPath $path) {
+    Copy-Item -LiteralPath $path "$path.bak-$(Get-Date -Format yyyyMMddHHmmss)"
+    $text = [System.IO.File]::ReadAllText($path)
     if ($text.Trim()) { $root = $text | ConvertFrom-Json }
   }
   return $root
 }
-function Write-ClaudeConfig($root) {
+function Write-ClaudeConfig($path, $root) {
   $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-  [System.IO.File]::WriteAllText($claudeConfig, ($root | ConvertTo-Json -Depth 20), $utf8NoBom)
+  [System.IO.File]::WriteAllText($path, ($root | ConvertTo-Json -Depth 20), $utf8NoBom)
 }
 
 if ($Remove) {
-  if (Test-Path -LiteralPath $claudeConfig) {
-    $root = Read-ClaudeConfig
+  foreach ($claudeConfig in Get-ClaudeConfigPaths) {
+    if (-not (Test-Path -LiteralPath $claudeConfig)) { continue }
+    $text = [System.IO.File]::ReadAllText($claudeConfig)
+    if (-not $text.Trim()) { continue }
+    $root = $text | ConvertFrom-Json
     if ($root.PSObject.Properties.Name -contains 'mcpServers' -and $root.mcpServers.PSObject.Properties.Name -contains $ServerName) {
+      $root = Read-ClaudeConfig $claudeConfig
       $root.mcpServers.PSObject.Properties.Remove($ServerName)
-      Write-ClaudeConfig $root
-      Write-Output "Removed '$ServerName' from $claudeConfig. Restart Claude Desktop."
-    } else {
-      Write-Output "'$ServerName' is not in $claudeConfig; nothing to do."
+      Write-ClaudeConfig $claudeConfig $root
+      Write-Output "Removed '$ServerName' from $claudeConfig"
     }
   }
+  Write-Output 'Restart Claude Desktop.'
   exit 0
 }
 
@@ -96,23 +118,25 @@ if (-not $SkipCheck) {
 }
 
 if (-not $SkipClaude) {
-  New-Item -ItemType Directory -Force -Path $claudeDir | Out-Null
-  $root = Read-ClaudeConfig
-  if (-not ($root.PSObject.Properties.Name -contains 'mcpServers')) {
-    $root | Add-Member -NotePropertyName mcpServers -NotePropertyValue ([pscustomobject]@{})
-  }
   $entry = [pscustomobject]@{
     command = $node
     args    = @($cli, 'serve', '--config', $ConfigPath)
   }
-  if ($root.mcpServers.PSObject.Properties.Name -contains $ServerName) {
-    $root.mcpServers.$ServerName = $entry
-  } else {
-    $root.mcpServers | Add-Member -NotePropertyName $ServerName -NotePropertyValue $entry
-  }
-  Write-ClaudeConfig $root
   Write-Output ''
-  Write-Output "Added '$ServerName' to $claudeConfig"
+  foreach ($claudeConfig in Get-ClaudeConfigPaths) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $claudeConfig) | Out-Null
+    $root = Read-ClaudeConfig $claudeConfig
+    if (-not ($root.PSObject.Properties.Name -contains 'mcpServers')) {
+      $root | Add-Member -NotePropertyName mcpServers -NotePropertyValue ([pscustomobject]@{})
+    }
+    if ($root.mcpServers.PSObject.Properties.Name -contains $ServerName) {
+      $root.mcpServers.$ServerName = $entry
+    } else {
+      $root.mcpServers | Add-Member -NotePropertyName $ServerName -NotePropertyValue $entry
+    }
+    Write-ClaudeConfig $claudeConfig $root
+    Write-Output "Added '$ServerName' to $claudeConfig"
+  }
   Write-Output 'Fully quit Claude Desktop (system tray > Quit) and start it again.'
 }
 exit 0

@@ -44,7 +44,9 @@ Tenant ID and Client ID are different GUIDs. If they're the same, one was copied
 
 ### A3. On every target PC
 
-- Windows 10 or 11, with **Claude Desktop** installed for the user.
+- Windows 10 or 11, with **Claude Desktop** installed for the user **and opened at least
+  once** (current builds create their settings folder on first start; Connect adds the
+  server there).
 - The **root folder exists** in the user's mailbox (create `AI` under Inbox in Outlook).
   Subfolders such as `Errors` and `Done` are optional and can be added any time.
 - **Node.js 22+ in `C:\Program Files\nodejs\`**, or let the deploy install it
@@ -59,7 +61,7 @@ Tenant ID and Client ID are different GUIDs. If they're the same, one was copied
 |---|---|---|
 | **Public URL** (GitHub release download link) | ✓ `ZipUrl` | ✓ `ZipUrl` |
 | **Script file attached to the script** | ✓ `ZipPath` (Part B) | — (no file attachments) |
-| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.2.0.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
+| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.2.1.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
 
 Whichever you use, the deploy checks the file against `ZipSha256` and refuses anything
 else, so a swapped or damaged zip never installs.
@@ -106,7 +108,7 @@ gets the tool, the user's mailbox address.
 ### B2. Upload the zip (only if using a script file instead of a URL)
 
 1. **Scripts** tab → **Add New File** (upper right).
-2. Choose `scoped-mail-mcp-0.2.0.zip` → **Upload** → **OK**.
+2. Choose `scoped-mail-mcp-0.2.1.zip` → **Upload** → **OK**.
 
 ### B3. Script 1: Deploy
 
@@ -139,9 +141,9 @@ gets the tool, the user's mailbox address.
 
 4. **Only if you uploaded the zip (B2):** click **+Add A Required File**, select the
    zip, and set **Destination File Name** to the full path including the file name:
-   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.0.zip`.
+   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.1.zip`.
    Then add one more variable: `ZipPath`, Dropdown, default
-   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.0.zip`.
+   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.2.1.zip`.
 5. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the **Script** box.
    Don't add anything above it.
 6. **Create Script**.
@@ -187,7 +189,9 @@ Syncro: *"Logged In User only works if a user is currently logged in."*
    `ERROR:` line says why (see Part D).
 5. With the user logged in: **+Add to Queue** → `Scoped Mail MCP - Connect Claude`,
    Run As **Logged In User** → **Run**. Output ends with
-   `Added 'scoped-mail' to C:\Users\<user>\AppData\Roaming\Claude\claude_desktop_config.json`.
+   one or two `Added 'scoped-mail' to ...claude_desktop_config.json` lines (current
+   Claude builds read `AppData\Local\Claude-Data\claude_<id>\`, older ones
+   `AppData\Roaming\Claude\`; Connect updates whichever exist).
 6. Have the user do the first use (Part E).
 
 ### B7. Many PCs
@@ -263,7 +267,7 @@ Names are case-sensitive and are used exactly as typed: `{{client.SMM_TenantId}}
    SMM_ZipUrl=<zip url>
    ```
    Using a file share instead of a URL: replace the `SMM_ZipUrl` chip with
-   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.2.0.zip` (the share must be
+   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.2.1.zip` (the share must be
    readable by the computer account). Optional chips: `SMM_NoDrafts=true`,
    `SMM_NoOrganize=true`.
 4. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the editor on the
@@ -287,8 +291,9 @@ Names are case-sensitive and are used exactly as typed: `{{client.SMM_TenantId}}
 
 2. Paste `rmm\Connect-ClaudeDesktop.ps1` → **SAVE**.
 
-Run As User works on workstations (not RDP/terminal servers), needs a user logged in,
-and runs without elevation, which is what this script expects.
+Run As User works on workstations (not RDP/terminal servers) and needs a user logged
+in. If that user is a local admin it runs elevated and prints
+`Note: running elevated as PC\user`; that's fine, it still writes to that user's profile.
 
 ### C4. Script 3: Uninstall
 
@@ -312,7 +317,9 @@ To keep users' sign-in and audit logs, add the Environment var chip `SMM_KeepUse
    On failure the last line starts with `ERROR:` (Part D).
 3. With the user logged in: right-click → **Run Script** →
    `Scoped Mail MCP - Connect Claude` → **Wait for Output** → **Run**. Output ends with
-   `Added 'scoped-mail' to C:\Users\<user>\AppData\Roaming\Claude\claude_desktop_config.json`.
+   one or two `Added 'scoped-mail' to ...claude_desktop_config.json` lines (current
+   Claude builds read `AppData\Local\Claude-Data\claude_<id>\`, older ones
+   `AppData\Roaming\Claude\`; Connect updates whichever exist).
 4. Have the user do the first use (Part E).
 
 ### C6. Many PCs
@@ -342,6 +349,7 @@ Every failure ends with one `ERROR:` line and exit code 1.
 | `C:\ProgramData\ScopedMailMcp exists and is owned by ...` | Folder created by a standard user | Delete the folder, run Deploy again |
 | `Running as SYSTEM. This step must run as the logged-in user` | Connect was run as System | Run Connect as Logged In User / RunAsUser |
 | `Not installed: ...setup-user.ps1 not found` | Connect before Deploy | Run Deploy first |
+| Connect succeeded but Claude shows no `scoped-mail` tools | Claude Desktop wasn't opened before Connect, or was updated and moved its settings | Open Claude Desktop once, run Connect again, then quit and reopen Claude |
 
 To see the installed state on a PC, run as the user:
 ```
