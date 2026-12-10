@@ -31,10 +31,15 @@ describe("skills", () => {
 
 describe("guides follow the enabled capabilities", () => {
   it("names the root folder when known", () => {
-    expect(processFolderGuide({ rootLabel: "Inbox/AI", drafts: true, organize: true })).toContain('"Inbox/AI"');
+    expect(processFolderGuide({ rootLabels: ["Inbox/AI"], drafts: true, organize: true })).toContain('"Inbox/AI"');
+  });
+  it("names every root when there are several", () => {
+    const g = processFolderGuide({ rootLabels: ["Inbox/AI", "Inbox/Invoices"], drafts: true, organize: true });
+    expect(g).toContain('"Inbox/AI" or "Inbox/Invoices"');
+    expect(g).toContain("directly under each root folder");
   });
   it("without organize: no moving or folder creation", () => {
-    const g = processFolderGuide({ rootLabel: "Inbox/AI", drafts: true, organize: false });
+    const g = processFolderGuide({ rootLabels: ["Inbox/AI"], drafts: true, organize: false });
     expect(g).not.toMatch(/create_folder|move it to/);
     expect(g).toContain("turned off");
   });
@@ -53,7 +58,7 @@ describe("guides follow the enabled capabilities", () => {
 describe("MCP prompts", () => {
   const mail = {} as MailProvider; // prompts never touch the mailbox
   async function rpc(capabilities: { drafts: boolean; organize: boolean }) {
-    const server = buildServer(mail, new MemoryAuditLog(), { version: "test", rootLabel: "Inbox/AI", capabilities });
+    const server = buildServer(mail, new MemoryAuditLog(), { version: "test", rootLabels: ["Inbox/AI"], capabilities });
     const [client, serverSide] = InMemoryTransport.createLinkedPair();
     const pending = new Map<number, (m: any) => void>();
     client.onmessage = (m: any) => pending.get(m.id)?.(m);

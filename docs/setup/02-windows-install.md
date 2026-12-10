@@ -7,9 +7,14 @@ signed in to Windows as themselves).
 
 - The client tenant has an app registration ([01-entra-app.md](01-entra-app.md)).
   You need its **tenant ID** and **client ID**.
-- The mailbox user's address and the root folder path, e.g. `Inbox/AI`.
-- In Outlook, **create the root folder** (e.g. a folder `AI` under Inbox). Subfolders
-  such as `Errors` or `Done` can be made now or later; anything under the root is
+- The mailbox user's address and the root folder path, e.g. `Inbox/AI`. Any folder
+  name works, in the mailbox's own language too (`Postvak IN/AI`). Separate levels
+  with `/` or `\` (`Inbox\AI` is the same as `Inbox/AI`; case doesn't matter). More
+  than one root is allowed: separate them with `;`, e.g. `Inbox/AI;Inbox/Invoices`.
+  The only names that can't be used are folders whose own name contains `/`, `\` or
+  `;` — rename those in Outlook.
+- In Outlook, **create the root folder(s)** (e.g. a folder `AI` under Inbox). Subfolders
+  such as `Errors` or `Done` can be made now or later; anything under a root is
   automatically allowed.
 - The release zip, e.g. `scoped-mail-mcp-0.1.0.zip` (see *Building a release*).
 - Claude Desktop installed for the user.
@@ -17,8 +22,10 @@ signed in to Windows as themselves).
 The PC needs **no npm and no internet during install**. At runtime it talks only to
 `login.microsoftonline.com` and `graph.microsoft.com`.
 
-The root can't be a whole system folder (`Inbox`, `Sent Items`, …): the server
-refuses to start with one.
+A root can't be a whole system folder (`Inbox`, `Sent Items`, …, whatever they're
+called in the mailbox's language): the server refuses to start with one. It also
+refuses to start if any configured root doesn't exist, and stops serving mail if one
+is later deleted (renaming or moving a root is fine: it is tracked by ID).
 
 ## Step A — Machine install (admin)
 
@@ -39,6 +46,7 @@ refuses to start with one.
    ```
    The script first checks every file against `SHA256SUMS` and stops if anything was
    changed.
+   Several roots: `-RootFolder "Inbox/AI;Inbox/Invoices"`.
    Optional switches:
    - `-NoDrafts`, `-NoOrganize`: read-only setups
    - `-InstallNode`: install the current Node.js LTS if it's missing

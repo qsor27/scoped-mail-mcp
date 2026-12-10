@@ -7,7 +7,14 @@ import type {
   MessageSummary,
   MessageUpdate,
 } from "../../core/mail.js";
-import { ScopeError, ScopePolicy, type AllowedFolder, type Folder, type FolderSource } from "../../core/policy.js";
+import {
+  ScopeError,
+  ScopePolicy,
+  type AllowedFolder,
+  type Folder,
+  type FolderSource,
+  type RootFolder,
+} from "../../core/policy.js";
 import { assertGraphId, GraphClient, GraphError } from "./graph.js";
 import { prependToHtmlBody, textToHtml } from "../../core/textToHtml.js";
 
@@ -97,39 +104,88 @@ export class GraphFolderSource implements FolderSource {
 }
 
 /**
- * Resolve a configured path like "Inbox/AI" or "AI/Processing" to a folder id.
- * The first segment may be a well-known name (Inbox) or a top-level folder name.
+ * Split a configured path into folder names. Levels are separated by / or \ (as Outlook
+ * shows them), and Outlook's "\\mailbox\Inbox\AI" form is accepted: the mailbox part is
+ * dropped. A folder whose own name contains / or \ can't be named here.
  */
-export async function resolveFolderPath(graph: GraphClient, path: string): Promise<GFolder> {
-  const segments = path.split("/").map((s) => s.trim()).filter(Boolean);
-  if (segments.length === 0) throw new Error("rootFolder is empty");
-  if (segments.length === 1 && WELL_KNOWN.has(segments[0]!.toLowerCase().replace(/\s+/g, ""))) {
-    throw new Error(
-      `rootFolder "${path}" is a whole system folder. Use a dedicated subfolder such as "Inbox/AI".`,
-    );
+export function splitFolderPath(path: string): string[] {
+  let p = path.trim();
+  if (p.startsWith("\\\\")) {
+    const rest = p.slice(2);
+    const i = rest.search(/[\\/]/);
+    p = i < 0 ? "" : rest.slice(i + 1);
   }
+  return p.split(/[\\/]/).map((s) => s.trim()).filter(Boolean);
+}
+
+const sameName = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
+const compact = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+
+/**
+ * Resolve a configured path like "Inbox/AI", "Inbox\AI" or "Projects/AI" to a folder.
+ * The first segment may be a well-known name (Inbox, Sent Items, ...) or a top-level
+ * folder's name, in the mailbox's own language ("Postvak IN/AI" works too).
+ * Refuses a path that resolves to a system folder itself, whatever it is called.
+ */
+export async function resolveFolderPath(graph: GraphClient, path: string): Promise<GFolder & { path: string }> {
+  const segments = splitFolderPath(path);
+  if (segments.length === 0) throw new Error(`Root folder "${path}" is empty`);
 
   const first = segments[0]!;
-  let current: GFolder;
-  const wellKnown = first.toLowerCase().replace(/\s+/g, "");
-  if (WELL_KNOWN.has(wellKnown)) {
-    current = await graph.request<GFolder>("GET", `/me/mailFolders/${wellKnown}`, { query: { $select: FOLDER_SELECT } });
-  } else {
-    const top = await graph.getAll<GFolder>("/me/mailFolders", { $select: FOLDER_SELECT, $top: 100 });
-    current = pickOne(top, first, "(mailbox root)");
+  let current: GFolder | null = null;
+  if (WELL_KNOWN.has(compact(first))) {
+    current = await getFolderOrNull(graph, compact(first)); // null: e.g. no Archive folder
   }
+  if (!current) {
+    const top = await graph.getAll<GFolder>("/me/mailFolders", { $select: FOLDER_SELECT, $top: 100 });
+    current = pickOne(top, first, "the top of the mailbox");
+  }
+  const names = [current.displayName];
   for (const seg of segments.slice(1)) {
     const kids = await graph.getAll<GFolder>(`/me/mailFolders/${assertGraphId(current.id)}/childFolders`, {
       $select: FOLDER_SELECT,
       $top: 100,
     });
-    current = pickOne(kids, seg, current.displayName);
+    current = pickOne(kids, seg, names.join("/"));
+    names.push(current.displayName);
   }
-  return current;
+
+  const system = await systemFolderIds(graph);
+  if (system.has(current.id)) {
+    throw new Error(
+      `Root folder "${path}" is a whole system folder (${current.displayName}). Use a dedicated subfolder such as "Inbox/AI".`,
+    );
+  }
+  return { ...current, path: names.join("/") };
+}
+
+/** Resolve every configured root. Fails if any is missing: never start with fewer roots. */
+export async function resolveRoots(graph: GraphClient, paths: readonly string[]): Promise<RootFolder[]> {
+  const out: RootFolder[] = [];
+  for (const p of paths) {
+    const f = await resolveFolderPath(graph, p);
+    if (!out.some((r) => r.id === f.id)) out.push({ id: f.id, label: f.path });
+  }
+  return out;
+}
+
+async function getFolderOrNull(graph: GraphClient, idOrName: string): Promise<GFolder | null> {
+  try {
+    return await graph.request<GFolder>("GET", `/me/mailFolders/${idOrName}`, { query: { $select: FOLDER_SELECT } });
+  } catch (err) {
+    if (err instanceof GraphError && (err.isNotFound || err.status === 400)) return null;
+    throw err;
+  }
+}
+
+/** IDs of the well-known folders that exist in this mailbox. */
+async function systemFolderIds(graph: GraphClient): Promise<Set<string>> {
+  const found = await Promise.all([...WELL_KNOWN].map((name) => getFolderOrNull(graph, name)));
+  return new Set(found.filter((f): f is GFolder => f !== null).map((f) => f.id));
 }
 
 function pickOne(folders: GFolder[], name: string, parentName: string): GFolder {
-  const matches = folders.filter((f) => f.displayName.toLowerCase() === name.toLowerCase());
+  const matches = folders.filter((f) => sameName(f.displayName, name));
   if (matches.length === 0) throw new Error(`Folder "${name}" not found under ${parentName}`);
   if (matches.length > 1) throw new Error(`More than one folder named "${name}" under ${parentName}`);
   return matches[0]!;

@@ -21,13 +21,17 @@
   # from inside the extracted release folder:
   .\install.ps1 -TenantId 11111111-... -ClientId 22222222-... `
       -Account jane@client.com -RootFolder "Inbox/AI"
+
+  # several folders: separate them with ; (levels with / or \)
+  .\install.ps1 ... -RootFolder "Inbox/AI;Inbox\Invoices;Shared/Support"
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)] [string] $TenantId,
   [Parameter(Mandatory)] [string] $ClientId,
   [Parameter(Mandatory)] [string] $Account,
-  [Parameter(Mandatory)] [string] $RootFolder,
+  # One or more folder paths, separated by ; (RMM tools pass a single string).
+  [Parameter(Mandatory)] [Alias('RootFolders')] [string[]] $RootFolder,
   [string] $Source,
   [string] $ExpectedSumsSha256,
   [switch] $NoDrafts,
@@ -145,7 +149,12 @@ if ($TenantId -notmatch $guid) { throw 'TenantId must be a GUID.' }
 if ($ClientId -notmatch $guid) { throw 'ClientId must be a GUID.' }
 if ($TenantId -eq $ClientId) { throw 'TenantId and ClientId are the same. Copy both from the app registration Overview page: Directory (tenant) ID and Application (client) ID.' }
 if ($Account -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw "Account '$Account' is not an email address." }
-if (-not $RootFolder.Trim()) { throw 'RootFolder is empty.' }
+# Trailing \ or / dropped: harmless to the server, but "...\" quoted on a command line
+# swallows the closing quote.
+$roots = [string[]]@($RootFolder | ForEach-Object { $_ -split ';' } | ForEach-Object { $_.Trim().TrimEnd('\', '/').Trim() } |
+  Where-Object { $_ } | Select-Object -Unique)
+if ($roots.Count -eq 0) { throw 'RootFolder is empty.' }
+if ($roots.Count -gt 20) { throw 'RootFolder names more than 20 folders.' }
 
 Assert-Admin
 
@@ -210,7 +219,7 @@ $config = [ordered]@{
   tenantId     = $TenantId
   clientId     = $ClientId
   account      = $Account
-  rootFolder   = $RootFolder.Trim()
+  rootFolders  = $roots
   capabilities = [ordered]@{ drafts = (-not $NoDrafts); organize = (-not $NoOrganize) }
 }
 $configPath = Join-Path $ConfigDir 'config.json'
@@ -232,7 +241,7 @@ Write-Output ''
 Write-Output 'Machine install complete.'
 Write-Output "  Program: $cli"
 Write-Output "  Config:  $configPath"
-Write-Output "  Account: $Account  Root: $($RootFolder.Trim())  Drafts: $(-not $NoDrafts)  Organize: $(-not $NoOrganize)"
+Write-Output "  Account: $Account  Root: $($roots -join '; ')  Drafts: $(-not $NoDrafts)  Organize: $(-not $NoOrganize)"
 Write-Output ''
 Write-Output "Next, as $Account (not elevated), connect Claude Desktop:"
 Write-Output "  powershell -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'setup-user.ps1')`""

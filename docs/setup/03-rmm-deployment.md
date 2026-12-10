@@ -37,7 +37,7 @@ between deployments.
 | Tenant ID | per client | Entra app registration → Overview → **Directory (tenant) ID** ([guide 01](01-entra-app.md)) | `11111111-2222-3333-4444-555555555555` |
 | Client ID | per client | Same page → **Application (client) ID** | `66666666-7777-8888-9999-000000000000` |
 | Account | per PC | The mailbox address of the person using that PC | `jane@client.com` |
-| Root folder | usually fixed | The mailbox folder Claude may use. Avoid spaces in the name. | `Inbox/AI` |
+| Root folder | usually fixed | The mailbox folder(s) Claude may use, with their subfolders. Several: separate with `;`. Levels with `/` or `\`. | `Inbox/AI` or `Inbox/AI;Inbox/Invoices` |
 
 Tenant ID and Client ID are different GUIDs. If they're the same, one was copied twice
 (the deploy refuses that).
@@ -47,7 +47,8 @@ Tenant ID and Client ID are different GUIDs. If they're the same, one was copied
 - Windows 10 or 11, with **Claude Desktop** installed for the user **and opened at least
   once** (current builds create their settings folder on first start; Connect adds the
   server there).
-- The **root folder exists** in the user's mailbox (create `AI` under Inbox in Outlook).
+- The **root folder exists** in the user's mailbox (create `AI` under Inbox in Outlook);
+  with several roots, all of them.
   Subfolders such as `Errors` and `Done` are optional and can be added any time.
 - **Node.js 22+ in `C:\Program Files\nodejs\`**, or let the deploy install it
   (`InstallNode=true`, downloads the current LTS from nodejs.org and checks its
@@ -61,7 +62,7 @@ Tenant ID and Client ID are different GUIDs. If they're the same, one was copied
 |---|---|---|
 | **Public URL** (GitHub release download link) | ✓ `ZipUrl` | ✓ `ZipUrl` |
 | **Script file attached to the script** | ✓ `ZipPath` (Part B) | — (no file attachments) |
-| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.3.0.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
+| **File share** readable by the *computer* accounts (`Domain Computers`), e.g. `\\fs01\deploy\scoped-mail-mcp-0.4.0.zip` | ✓ `ZipPath` | ✓ `ZipPath` |
 
 Whichever you use, the deploy checks the file against `ZipSha256` and refuses anything
 else, so a swapped or damaged zip never installs.
@@ -75,7 +76,7 @@ else, so a swapped or damaged zip never installs.
 | `TenantId` | Deploy | yes | per client |
 | `ClientId` | Deploy | yes | per client |
 | `Account` | Deploy | yes | per PC |
-| `RootFolder` | Deploy | yes | e.g. `Inbox/AI` |
+| `RootFolder` | Deploy | yes | e.g. `Inbox/AI`, or several: `Inbox/AI;Inbox/Invoices` |
 | `InstallNode` | Deploy | no | `true` to install Node.js if missing |
 | `NoDrafts` | Deploy | no | `true`: Claude can't create reply drafts |
 | `NoOrganize` | Deploy | no | `true`: Claude can't move/flag messages or create folders |
@@ -108,7 +109,7 @@ gets the tool, the user's mailbox address.
 ### B2. Upload the zip (only if using a script file instead of a URL)
 
 1. **Scripts** tab → **Add New File** (upper right).
-2. Choose `scoped-mail-mcp-0.3.0.zip` → **Upload** → **OK**.
+2. Choose `scoped-mail-mcp-0.4.0.zip` → **Upload** → **OK**.
 
 ### B3. Script 1: Deploy
 
@@ -141,9 +142,9 @@ gets the tool, the user's mailbox address.
 
 4. **Only if you uploaded the zip (B2):** click **+Add A Required File**, select the
    zip, and set **Destination File Name** to the full path including the file name:
-   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.3.0.zip`.
+   `%ProgramData%\ScopedMailMcpDeploy\scoped-mail-mcp-0.4.0.zip`.
    Then add one more variable: `ZipPath`, Dropdown, default
-   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.3.0.zip`.
+   `C:\ProgramData\ScopedMailMcpDeploy\scoped-mail-mcp-0.4.0.zip`.
 5. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the **Script** box.
    Don't add anything above it.
 6. **Create Script**.
@@ -267,7 +268,7 @@ Names are case-sensitive and are used exactly as typed: `{{client.SMM_TenantId}}
    SMM_ZipUrl=<zip url>
    ```
    Using a file share instead of a URL: replace the `SMM_ZipUrl` chip with
-   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.3.0.zip` (the share must be
+   `SMM_ZipPath=\\fs01\deploy\scoped-mail-mcp-0.4.0.zip` (the share must be
    readable by the computer account). Optional chips: `SMM_NoDrafts=true`,
    `SMM_NoOrganize=true`.
 4. Paste the entire contents of `rmm\Deploy-ScopedMailMcp.ps1` into the editor on the

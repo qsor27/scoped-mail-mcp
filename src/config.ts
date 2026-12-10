@@ -14,8 +14,13 @@ export const ConfigSchema = z
     clientId: guid,
     /** The mailbox user this install is for. Sign-in as anyone else is refused. */
     account: z.email(),
-    /** Root of the allowed tree, e.g. "Inbox/AI". All subfolders are included. */
-    rootFolder: z.string().min(1),
+    /**
+     * Roots of the allowed tree, e.g. ["Inbox/AI", "Inbox/Invoices"]. All subfolders of
+     * each are included. Separate levels with / or \\. Use this or rootFolder, not both.
+     */
+    rootFolders: z.array(z.string().trim().min(1).max(1024)).min(1).max(20).optional(),
+    /** A single root, e.g. "Inbox/AI". Same as rootFolders with one entry. */
+    rootFolder: z.string().trim().min(1).max(1024).optional(),
     capabilities: z
       .object({
         /** create_reply_draft */
@@ -42,9 +47,27 @@ export const ConfigSchema = z
     /** Dev only (Linux without a keyring). Never set on client machines. */
     allowPlaintextTokenCacheOnLinux: z.boolean().default(false),
   })
-  .strict();
+  .strict()
+  .superRefine((c, ctx) => {
+    if ((c.rootFolder === undefined) === (c.rootFolders === undefined)) {
+      ctx.addIssue({ code: "custom", path: ["rootFolders"], message: "set rootFolders (or rootFolder), not both and not neither" });
+    }
+  });
 
-export type Config = z.infer<typeof ConfigSchema> & { dataDir: string; configPath: string };
+type ParsedConfig = z.infer<typeof ConfigSchema>;
+export type Config = Omit<ParsedConfig, "rootFolder" | "rootFolders"> & {
+  /** The configured roots, at least one, duplicates removed. */
+  rootFolders: string[];
+  dataDir: string;
+  configPath: string;
+};
+
+/** Normalize a parsed config: one list of roots, defaults filled in. */
+export function finishConfig(parsed: ParsedConfig, configPath: string): Config {
+  const { rootFolder, rootFolders, ...rest } = parsed;
+  const roots = [...new Set(rootFolders ?? [rootFolder!])];
+  return { ...rest, rootFolders: roots, dataDir: parsed.dataDir ?? defaultDataDir(), configPath };
+}
 
 export function defaultConfigPath(): string {
   if (process.platform === "win32") {
@@ -79,7 +102,7 @@ export async function loadConfig(path = defaultConfigPath()): Promise<Config> {
   if (!parsed.success) {
     throw new Error(`Config file ${path} is invalid:\n${z.prettifyError(parsed.error)}`);
   }
-  return { ...parsed.data, dataDir: parsed.data.dataDir ?? defaultDataDir(), configPath: path };
+  return finishConfig(parsed.data, path);
 }
 
 /**

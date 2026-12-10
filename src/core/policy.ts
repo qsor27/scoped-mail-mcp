@@ -3,7 +3,7 @@
  * mailbox. Provider permissions (Graph Mail.ReadWrite, Gmail scopes) are mailbox-wide.
  *
  * Rules:
- *  - The allowed set is the root folder plus every descendant, walked live from the
+ *  - The allowed set is each configured root folder plus every descendant, walked live from the
  *    provider (cached for a short TTL). A folder moved out of the tree drops out on the
  *    next refresh.
  *  - Anything not in the set is denied. Errors while building the set deny everything
@@ -24,8 +24,14 @@ export interface FolderSource {
   listChildFolders(id: string): Promise<Folder[]>;
 }
 
+export interface RootFolder {
+  id: string;
+  /** Display path of the root as configured, e.g. "Inbox/AI". */
+  label: string;
+}
+
 export interface AllowedFolder extends Folder {
-  /** Display path relative to the root, e.g. "AI/Errors". */
+  /** Display path starting at the configured root, e.g. "Inbox/AI/Errors". */
   path: string;
   depth: number;
 }
@@ -59,13 +65,16 @@ export class ScopePolicy {
   private readonly maxDepth: number;
   private readonly now: () => number;
 
+  readonly roots: readonly RootFolder[];
+
   constructor(
     private readonly source: FolderSource,
-    readonly rootId: string,
-    private readonly rootLabel: string,
+    roots: RootFolder | readonly RootFolder[],
     opts: ScopePolicyOptions = {},
   ) {
-    if (!rootId) throw new Error("ScopePolicy requires a root folder id");
+    const list = Array.isArray(roots) ? [...roots] : [roots as RootFolder];
+    if (list.length === 0 || list.some((r) => !r.id)) throw new Error("ScopePolicy requires root folder ids");
+    this.roots = list;
     this.ttlMs = opts.ttlMs ?? 15_000;
     this.maxFolders = opts.maxFolders ?? 500;
     this.missRefreshMs = opts.missRefreshMs ?? 2_000;
@@ -98,7 +107,7 @@ export class ScopePolicy {
   }
 
   /**
-   * Throws ScopeError unless `folderId` is the root or a descendant of it.
+   * Throws ScopeError unless `folderId` is a root or a descendant of one.
    * On a cache miss the tree is rebuilt once before denying (at most every
    * missRefreshMs), so folders created in Outlook a moment ago are found.
    */
@@ -133,25 +142,36 @@ export class ScopePolicy {
   }
 
   private async build(): Promise<Map<string, AllowedFolder>> {
-    const root = await this.source.getFolder(this.rootId);
-    if (!root) {
-      throw new ScopeError(
-        "The allowed root folder no longer exists. Ask your IT provider to check the configuration.",
-      );
-    }
-    if (root.id !== this.rootId) {
-      throw new ScopeError("Root folder id mismatch; refusing to continue.");
-    }
-
     const out = new Map<string, AllowedFolder>();
-    out.set(root.id, { ...root, path: this.rootLabel, depth: 0 });
-    const queue: AllowedFolder[] = [out.get(root.id)!];
+    // Every root must exist: a missing one fails the whole tree (closed), never a partial set.
+    for (const { id, label } of this.roots) {
+      const root = await this.source.getFolder(id);
+      if (!root) {
+        throw new ScopeError(
+          `The allowed folder "${label}" no longer exists. Ask your IT provider to check the configuration.`,
+        );
+      }
+      if (root.id !== id) {
+        throw new ScopeError("Root folder id mismatch; refusing to continue.");
+      }
+      // A root that lies inside an earlier root's tree is already allowed. Never a widening:
+      // only folders under a configured root are ever added.
+      if (out.has(root.id)) continue;
+      const entry: AllowedFolder = { ...root, path: label, depth: 0 };
+      out.set(root.id, entry);
+      await this.walk(entry, out);
+    }
+    return out;
+  }
 
+  private async walk(start: AllowedFolder, out: Map<string, AllowedFolder>): Promise<void> {
+    const queue: AllowedFolder[] = [start];
     while (queue.length > 0) {
       const parent = queue.shift()!;
       const children = await this.source.listChildFolders(parent.id);
       for (const child of children) {
-        if (out.has(child.id)) continue; // defensive: never loop
+        // Already taken in (nested roots, or a loop): keep the first entry, never walk twice.
+        if (out.has(child.id)) continue;
         if (child.parentId !== null && child.parentId !== parent.id) {
           // Provider returned a folder that does not claim this parent. Don't trust it.
           continue;
@@ -168,6 +188,5 @@ export class ScopePolicy {
         queue.push(entry);
       }
     }
-    return out;
   }
 }

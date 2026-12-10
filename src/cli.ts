@@ -14,7 +14,7 @@ import { ScopePolicy } from "./core/policy.js";
 import { chooseConfigPath, loadConfig, type Config } from "./config.js";
 import { M365Auth } from "./providers/m365/auth.js";
 import { GraphClient } from "./providers/m365/graph.js";
-import { GraphFolderSource, M365Mail, resolveFolderPath } from "./providers/m365/mail.js";
+import { GraphFolderSource, M365Mail, resolveRoots } from "./providers/m365/mail.js";
 import { buildServer } from "./server.js";
 import type { MailProvider } from "./core/mail.js";
 
@@ -42,10 +42,10 @@ async function setup(cfg: Config, command: string) {
 }
 
 async function openMailbox(cfg: Config, graph: GraphClient) {
-  const root = await resolveFolderPath(graph, cfg.rootFolder);
-  const policy = new ScopePolicy(new GraphFolderSource(graph), root.id, cfg.rootFolder);
+  const roots = await resolveRoots(graph, cfg.rootFolders);
+  const policy = new ScopePolicy(new GraphFolderSource(graph), roots);
   const mail = new M365Mail(graph, policy, cfg.limits);
-  return { root, policy, mail };
+  return { roots, policy, mail };
 }
 
 function lazyMailbox(open: () => Promise<MailProvider>): MailProvider {
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       const audit = new FileAuditLog(join(cfg.dataDir, "audit.log"));
       const server = buildServer(mail, audit, {
         version: VERSION,
-        rootLabel: cfg.rootFolder,
+        rootLabels: cfg.rootFolders,
         capabilities: cfg.capabilities,
       });
       await server.connect(new StdioServerTransport());
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
       // sign-in is still pending (its local listener would otherwise keep us alive).
       process.stdin.on("end", () => process.exit(0));
       process.stdin.on("close", () => process.exit(0));
-      process.stderr.write(`scoped-mail-mcp ${VERSION} serving ${cfg.account} → ${cfg.rootFolder}\n`);
+      process.stderr.write(`scoped-mail-mcp ${VERSION} serving ${cfg.account} → ${cfg.rootFolders.join(", ")}\n`);
       return;
     }
     case "login": {

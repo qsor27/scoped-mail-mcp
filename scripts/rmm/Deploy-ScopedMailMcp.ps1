@@ -10,6 +10,7 @@
     ZipPath     Local path to the zip (e.g. a Syncro script file)
     ZipSha256   SHA-256 of the zip from the release notes     (required)
     TenantId, ClientId, Account, RootFolder                   (required)
+                RootFolder: one folder, or several separated by ; e.g. Inbox/AI;Inbox/Invoices
     NoDrafts, NoOrganize, InstallNode                         (optional, true/false)
 
   Exit code 0 on success, 1 on failure.
@@ -65,6 +66,11 @@ $values = [ordered]@{
 foreach ($k in $values.Keys) {
   if ($values[$k] -match '["`]') { throw "$k must not contain quote characters." }
 }
+# A trailing \ would escape the closing quote Windows PowerShell adds around a value
+# with spaces when it starts install.ps1. Drop trailing separators from each folder.
+$values.RootFolder = (($values.RootFolder -split ';') | ForEach-Object { $_.Trim().TrimEnd('\', '/').Trim() } |
+  Where-Object { $_ }) -join ';'
+if (-not $values.RootFolder) { throw 'RootFolder is empty.' }
 
 $work = Join-Path $env:TEMP ("smm-deploy-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null

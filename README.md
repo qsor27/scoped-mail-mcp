@@ -1,8 +1,8 @@
 # scoped-mail-mcp
 
 An MCP server that gives AI assistants (Claude, ChatGPT) access to **only the mailbox
-folders a user explicitly approves** — e.g. `Inbox/ClaudeProcessing` — instead of the
-whole mailbox.
+folders a user explicitly approves** — e.g. `Inbox/ClaudeProcessing`, or several such
+folders — instead of the whole mailbox.
 
 **Status: pre-release (v0.2).** Microsoft 365 on Windows. The core (install, sign-in,
 Claude Desktop, folder-scoped reading and drafts) has been tested against a real

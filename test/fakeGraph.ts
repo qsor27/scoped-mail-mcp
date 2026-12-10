@@ -13,6 +13,11 @@
  */
 import type { FetchLike } from "../src/providers/m365/graph.js";
 
+/** Well-known folder names Graph accepts in place of an ID. */
+const WELL_KNOWN: Record<string, string> = {
+  inbox: "INBOX", drafts: "DRAFTS", deleteditems: "DELETED", msgfolderroot: "ROOT",
+};
+
 export interface FakeFolder {
   id: string;
   displayName: string;
@@ -56,6 +61,7 @@ export class FakeMailbox {
     f("SECRET", "Secret", "INBOX");
     f("OTHER", "Other", "ROOT");
     f("DRAFTS", "Drafts", "ROOT");
+    f("DELETED", "Deleted Items", "ROOT");
     const m = (id: string, parentFolderId: string, subject: string) =>
       this.messages.set(id, { id, parentFolderId, subject, body: `body of ${subject}`, isRead: false, categories: [], attachments: [] });
     m("mAI", "AI", "invoice 42");
@@ -91,7 +97,7 @@ export class FakeMailbox {
 
     if (coll === "mailFolders") {
       if (!id) return ok({ value: this.children("ROOT").map(folderJson) });
-      const fid = id === "inbox" ? "INBOX" : id;
+      const fid = WELL_KNOWN[id] ?? id;
       const folder = this.folders.get(fid);
       if (!folder) return err(404, "ErrorItemNotFound");
       if (!sub && method === "GET") return ok(folderJson(folder));

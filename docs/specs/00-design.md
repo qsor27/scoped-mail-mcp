@@ -6,8 +6,8 @@ Status: v0.1 implemented (M365) · 2026-12-08 (rev 3)
 
 MSP clients want to use Claude / ChatGPT on their mailbox without handing the model
 their entire mail history. This server runs **on the client's own computer** and lets
-the assistant see and act on **one allowlisted folder and its subfolders** only
-(e.g. `Inbox/AI`). Enforcement happens in this server, never in the prompt.
+the assistant see and act on **allowlisted folders and their subfolders** only
+(e.g. `Inbox/AI`; one or more roots). Enforcement happens in this server, never in the prompt.
 
 ## What it does and doesn't promise
 
@@ -44,10 +44,15 @@ the assistant see and act on **one allowlisted folder and its subfolders** only
 
 Graph's `Mail.ReadWrite` is mailbox-wide; **this server is the only folder boundary.**
 
-1. Config names one root folder by path (`Inbox/AI`). On start it is resolved to a
-   folder **ID**; the root is identified by ID thereafter (rename-safe). Missing root →
-   server refuses all mail tools (fail closed).
-2. The allowed set = root ID + all descendant IDs, walked via `childFolders`. Rebuilt on
+1. Config names one or more root folders by path (`rootFolders: ["Inbox/AI"]`; the
+   older single `rootFolder` still works). Levels are separated by `/` or `\`; names
+   match case-insensitively (Unicode-normalized); the first level may be a well-known
+   name (`Inbox`) or a top-level folder's display name in any language. On start each
+   is resolved to a folder **ID**; roots are identified by ID thereafter (rename-safe).
+   A root that *is* a system folder (compared by ID, so localized names are caught) is
+   refused. Any root missing → server refuses all mail tools (fail closed).
+2. The allowed set = every root ID + all their descendant IDs, walked via `childFolders`
+   (nested or duplicate roots collapse). Rebuilt on
    each tool call or with a short TTL (≤30 s) so a folder moved out of the tree loses
    access promptly.
 3. Any tool taking a message ID first fetches its `parentFolderId` from Graph and
